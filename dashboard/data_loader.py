@@ -213,3 +213,39 @@ def load_multi_symbol_returns(
         return pl.DataFrame()
 
     return pl.concat(frames, how="vertical").sort(["symbol", "timestamp"])
+
+
+def load_intraday_alerts(
+    engine: Engine,
+    symbol: str | None = None,
+    alert_type: str | None = None,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """Load live intraday anomaly alerts from PostgreSQL intraday_alerts."""
+    clauses: list[str] = []
+    params: dict[str, Any] = {"limit": limit}
+    if symbol and symbol != "ALL":
+        clauses.append("symbol = :symbol")
+        params["symbol"] = symbol.strip().upper()
+    if alert_type and alert_type != "ALL":
+        clauses.append("alert_type = :alert_type")
+        params["alert_type"] = alert_type.strip().upper()
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    query = text(f"""
+        SELECT detected_at, symbol, alert_type, price, pct_change,
+               volume, trade_value_vnd, severity, message, sent_to_telegram
+        FROM intraday_alerts
+        {where_sql}
+        ORDER BY detected_at DESC, id DESC
+        LIMIT :limit
+        """)
+
+    try:
+        with engine.connect() as conn:
+            return [
+                dict(row._mapping) for row in conn.execute(query, params).fetchall()
+            ]
+    except SQLAlchemyError as exc:
+        logger.warning("Không thể tải cảnh báo intraday từ PostgreSQL: %s", exc)
+        return []
