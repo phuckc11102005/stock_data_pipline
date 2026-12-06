@@ -37,6 +37,28 @@ class MarketConfig(BaseModel):
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)
 
 
+class RealtimeThresholdsConfig(BaseModel):
+    """Anomaly detection thresholds for Near Real-Time Intraday HOSE monitoring."""
+
+    big_trade_value_vnd: float = Field(default=1_000_000_000.0, gt=0.0)
+    intraday_vol_spike_ratio: float = Field(default=3.0, gt=1.0)
+    rapid_price_move_pct: float = Field(default=2.0, gt=0.0)
+    near_limit_pct: float = Field(default=5.5, gt=0.0, le=10.0)
+
+
+class RealtimeHoseConfig(BaseModel):
+    """Polling schedule, cooldown, and thresholds for HOSE intraday monitoring."""
+
+    poll_interval_seconds: int = Field(default=60, ge=10)
+    trading_sessions_ict: list[tuple[str, str]] = Field(
+        default_factory=lambda: [("09:00", "11:30"), ("13:00", "14:45")]
+    )
+    cooldown_minutes: int = Field(default=15, ge=1)
+    thresholds: RealtimeThresholdsConfig = Field(
+        default_factory=RealtimeThresholdsConfig
+    )
+
+
 class SymbolEntry(BaseModel):
     """Base symbol configuration shared by market indices and equities."""
 
@@ -80,6 +102,7 @@ class SymbolsConfig(BaseModel):
     market: MarketConfig = Field(default_factory=MarketConfig)
     indices: list[IndexSymbol] = Field(default_factory=list)
     watchlist: list[EquitySymbol] = Field(min_length=1)
+    realtime_hose: RealtimeHoseConfig = Field(default_factory=RealtimeHoseConfig)
 
     @model_validator(mode="after")
     def ensure_unique_symbols(self) -> "SymbolsConfig":

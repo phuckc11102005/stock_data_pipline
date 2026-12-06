@@ -164,6 +164,8 @@ services:
     volumes:
       - ./dashboard:/app/dashboard
       - ./config:/app/config
+      - ./alerting:/app/alerting
+      - ./realtime:/app/realtime
     networks:
       - stock_network
     healthcheck:
@@ -172,6 +174,44 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  # ─────────────────────────────────────────────
+  # 5. Near Real-Time Intraday HOSE Monitor (Profile: realtime)
+  #    Khởi chạy bằng: docker compose --profile realtime up -d
+  # ─────────────────────────────────────────────
+  hose-realtime-monitor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: stock-pipeline-dashboard:latest
+    container_name: stock-hose-realtime
+    profiles:
+      - realtime
+    command: ["python", "-m", "realtime.hose_monitor"]
+    environment:
+      - TZ=${TZ:-Asia/Ho_Chi_Minh}
+      - POSTGRES_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-stock_pipeline}
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_SECURE=false
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-default_token}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-default_chat_id}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+    volumes:
+      - ./realtime:/app/realtime
+      - ./config:/app/config
+      - ./ingestion:/app/ingestion
+      - ./alerting:/app/alerting
+    networks:
+      - stock_network
     restart: unless-stopped
     depends_on:
       postgres:

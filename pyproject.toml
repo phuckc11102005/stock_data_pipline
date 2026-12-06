@@ -52,7 +52,7 @@ exclude = [
 ]
 
 [tool.ruff.isort]
-known-first-party = ["ingestion", "processing", "alerting", "config", "orchestration", "dashboard"]
+known-first-party = ["ingestion", "processing", "alerting", "config", "orchestration", "dashboard", "realtime"]
 
 # ─── Black ───────────────────────────────────────────────────
 [tool.black]
@@ -72,7 +72,7 @@ exclude = '''
 [tool.isort]
 profile = "black"
 line_length = 88
-known_first_party = ["ingestion", "processing", "alerting", "config"]
+known_first_party = ["ingestion", "processing", "alerting", "config", "dashboard", "realtime"]
 
 # ─── mypy ────────────────────────────────────────────────────
 [tool.mypy]
