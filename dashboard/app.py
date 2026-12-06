@@ -12,12 +12,16 @@ from dashboard.data_loader import (
     create_dashboard_engine,
     load_available_symbols,
     load_indicator_history,
+    load_intraday_alerts,
     load_market_summary,
     load_multi_symbol_returns,
     load_recent_signals,
 )
+from realtime.anomaly_detector import IntradayAlertType
+from realtime.schedule import get_hose_session_status
 
 CACHE_TTL_SECONDS: int = 300
+INTRADAY_CACHE_TTL_SECONDS: int = 60
 
 
 @st.cache_resource
@@ -69,6 +73,20 @@ def _cached_comparison_returns(
         timeframe=timeframe,
     )
     return df.to_dicts() if not df.is_empty() else []
+
+
+@st.cache_data(ttl=INTRADAY_CACHE_TTL_SECONDS)
+def _cached_intraday_alerts(
+    symbol: str,
+    alert_type: str,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    return load_intraday_alerts(
+        _get_db_engine(),
+        symbol=symbol,
+        alert_type=alert_type,
+        limit=limit,
+    )
 
 
 def _format_hose_status(pct_change: float | None, limit_pct: float = 6.5) -> str:
@@ -164,11 +182,12 @@ def main() -> None:
     st.markdown("---")
 
     # ─── Main Tabs ───────────────────────────────────────────
-    tab_chart, tab_alerts, tab_compare = st.tabs(
+    tab_chart, tab_alerts, tab_compare, tab_live = st.tabs(
         [
             "📈 Biểu đồ kỹ thuật HOSE",
             "🔔 Cảnh báo & Biến động phiên trước",
             "⚖️ So sánh hiệu suất (% Return)",
+            "⚡ Live Intraday HOSE",
         ]
     )
 
@@ -334,6 +353,79 @@ def main() -> None:
                 for r in summary_rows:
                     r.pop("_sort", None)
                 st.dataframe(summary_rows, use_container_width=True, hide_index=True)
+
+    # Tab 4: Live Intraday HOSE Anomaly Feed
+    with tab_live:
+        st.subheader("⚡ Luồng cảnh báo giao dịch đáng chú ý trong phiên (HOSE)")
+        is_open, session_label = get_hose_session_status()
+        status_badge = "🟢" if is_open else "🔴"
+        top_c1, top_c2 = st.columns([3, 1])
+        with top_c1:
+            st.markdown(
+                f"**Trạng thái sàn HOSE (ICT):** {status_badge} {session_label}"
+            )
+        with top_c2:
+            live_refresh = st.checkbox("Auto-refresh 60s", value=False)
+            if live_refresh:
+                st.markdown(
+                    '<meta http-equiv="refresh" content="60">',
+                    unsafe_allow_html=True,
+                )
+
+        alert_labels = {
+            "ALL": "Tất cả loại cảnh báo",
+            IntradayAlertType.WHALE_TRADE.value: "🐋 Lệnh Cá Mập (Big Trade)",
+            IntradayAlertType.INTRADAY_VOL_SPIKE.value: "⚡ Đột biến KL 5 phút",
+            IntradayAlertType.RAPID_PRICE_MOVE.value: "🚀 Biến động giá nhanh",
+            IntradayAlertType.NEAR_CEILING_FLOOR.value: "🔥 Áp sát Trần/Sàn HOSE",
+        }
+
+        f_col1, f_col2 = st.columns(2)
+        with f_col1:
+            live_symbol = st.selectbox(
+                "Lọc mã HOSE (Intraday)",
+                options=["ALL", *symbols_cfg.equity_symbols],
+                index=0,
+            )
+        with f_col2:
+            live_type = st.selectbox(
+                "Loại giao dịch bất thường",
+                options=list(alert_labels.keys()),
+                format_func=lambda k: alert_labels[k],
+                index=0,
+            )
+
+        intraday_rows = _cached_intraday_alerts(live_symbol, live_type, limit=50)
+        if intraday_rows:
+            live_table = [
+                {
+                    "Thời gian": str(r["detected_at"])[:19],
+                    "Mã": r["symbol"],
+                    "Loại cảnh báo": alert_labels.get(
+                        str(r["alert_type"]), str(r["alert_type"])
+                    ),
+                    "Giá": format_price(r.get("price")),
+                    "% Thay đổi": format_pct(r.get("pct_change")),
+                    "Khối lượng": format_volume(r.get("volume")),
+                    "Giá trị (tỷ VNĐ)": (
+                        f"{float(r['trade_value_vnd']) / 1_000_000_000.0:.2f}"
+                        if r.get("trade_value_vnd") is not None
+                        else "N/A"
+                    ),
+                    "Mức độ": r["severity"],
+                    "Telegram": "✅" if r.get("sent_to_telegram") else "—",
+                    "Chi tiết": r.get("message") or "",
+                }
+                for r in intraday_rows
+            ]
+            st.dataframe(live_table, use_container_width=True, hide_index=True)
+        else:
+            st.info(
+                "Chưa có cảnh báo intraday nào trong bảng `intraday_alerts`. "
+                "Để bật luồng theo dõi trong phiên HOSE, chạy: "
+                "`docker compose --profile realtime up -d` hoặc "
+                "`python -m realtime.hose_monitor --once --dry-run`."
+            )
 
 
 if __name__ == "__main__":

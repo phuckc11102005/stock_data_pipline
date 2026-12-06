@@ -71,3 +71,15 @@ watchlist:
     sector: Bán lẻ
     exchange: HOSE
     source: vnstock
+
+realtime_hose:
+  poll_interval_seconds: 60
+  trading_sessions_ict:
+    - ["09:00", "11:30"]
+    - ["13:00", "14:45"]
+  cooldown_minutes: 15
+  thresholds:
+    big_trade_value_vnd: 1000000000
+    intraday_vol_spike_ratio: 3.0
+    rapid_price_move_pct: 2.0
+    near_limit_pct: 5.5

@@ -6,6 +6,7 @@ from sqlalchemy.engine import Engine
 from dashboard.data_loader import (
     load_available_symbols,
     load_indicator_history,
+    load_intraday_alerts,
     load_market_summary,
     load_multi_symbol_returns,
     load_recent_signals,
@@ -263,3 +264,36 @@ def test_dashboard_loaders_graceful_on_empty_or_missing_tables() -> None:
     assert load_indicator_history(empty_engine, "FPT").is_empty()
     assert load_recent_signals(empty_engine) == []
     assert load_multi_symbol_returns(empty_engine, ["FPT", "VCB"]).is_empty()
+    assert load_intraday_alerts(empty_engine) == []
+
+
+def test_load_intraday_alerts_filters_by_symbol_and_type() -> None:
+    """load_intraday_alerts returns filtered live HOSE anomalies sorted newest first."""
+    engine = create_engine("sqlite:///:memory:")
+    with engine.begin() as conn:
+        conn.execute(text("""
+                CREATE TABLE intraday_alerts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    detected_at TEXT NOT NULL,
+                    symbol TEXT NOT NULL,
+                    alert_type TEXT NOT NULL,
+                    price REAL, pct_change REAL, volume INTEGER,
+                    trade_value_vnd REAL, severity TEXT NOT NULL,
+                    message TEXT, sent_to_telegram INTEGER NOT NULL DEFAULT 0
+                )
+                """))
+        conn.execute(text("""
+                INSERT INTO intraday_alerts
+                    (detected_at, symbol, alert_type, price, pct_change, volume, trade_value_vnd, severity, message, sent_to_telegram)
+                VALUES
+                    ('2026-10-23 09:30:00', 'FPT', 'WHALE_TRADE', 106000.0, 6.0, 15000, 1590000000.0, 'HIGH', 'Big trade', 1),
+                    ('2026-10-23 09:35:00', 'VCB', 'INTRADAY_VOL_SPIKE', 92000.0, 1.5, 50000, 4600000000.0, 'MEDIUM', 'Vol spike', 1)
+                """))
+
+    all_rows = load_intraday_alerts(engine)
+    assert len(all_rows) == 2
+    assert all_rows[0]["symbol"] == "VCB"
+
+    fpt_whales = load_intraday_alerts(engine, symbol="FPT", alert_type="WHALE_TRADE")
+    assert len(fpt_whales) == 1
+    assert fpt_whales[0]["symbol"] == "FPT"

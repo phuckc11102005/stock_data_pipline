@@ -75,3 +75,25 @@ CREATE INDEX IF NOT EXISTS idx_alerts_sent_at
 
 CREATE INDEX IF NOT EXISTS idx_alerts_symbol_date
     ON alerts (symbol, alert_date DESC);
+
+-- 4. Bảng cảnh báo giao dịch bất thường trong phiên (Near Real-Time Intraday HOSE)
+CREATE TABLE IF NOT EXISTS intraday_alerts (
+    id BIGSERIAL PRIMARY KEY,
+    detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    symbol VARCHAR(20) NOT NULL,
+    alert_type VARCHAR(50) NOT NULL,
+    price DOUBLE PRECISION,
+    pct_change DOUBLE PRECISION,
+    volume BIGINT,
+    trade_value_vnd DOUBLE PRECISION,
+    severity VARCHAR(10) NOT NULL
+        CHECK (severity IN ('HIGH', 'MEDIUM', 'LOW')),
+    message TEXT,
+    sent_to_telegram BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE INDEX IF NOT EXISTS idx_intraday_alerts_detected_at
+    ON intraday_alerts (detected_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_intraday_alerts_symbol_type
+    ON intraday_alerts (symbol, alert_type, detected_at DESC);
