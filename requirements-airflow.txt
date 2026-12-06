@@ -1,0 +1,24 @@
+# Dependencies cài thêm vào image apache/airflow:2.9.2-python3.11
+# Lưu ý: KHÔNG nâng cấp sqlalchemy>=2.0 ở đây vì Airflow 2.9.2 yêu cầu SQLAlchemy<2.0
+--extra-index-url https://vnstocks.com/api/packages
+
+# ─── Core & Processing ────────────────────────────────
+polars>=0.20.0
+duckdb>=0.10.0
+pydantic-settings>=2.0.0
+pyyaml>=6.0.0
+
+# ─── Data Sources (HOSE chính + yfinance dự phòng) ────
+vnstock>=3.0.0
+yfinance>=0.2.38
+
+# ─── Storage ──────────────────────────────────────────
+minio>=7.2.0
+pyarrow>=16.0.0
+psycopg2-binary>=2.9.0
+
+# ─── Alerting & Utilities ─────────────────────────────
+python-telegram-bot>=21.0.0
+python-dotenv>=1.0.0
+tenacity>=8.3.0
+structlog>=24.0.0
