@@ -44,7 +44,7 @@ services:
   # 1. MinIO Object Storage (Bronze & Silver Lake)
   # ─────────────────────────────────────────────
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:latest
     container_name: stock-minio
     command: server /data --console-address ":9001"
     ports:
@@ -212,6 +212,8 @@ services:
       - ./alerting:/app/alerting
     networks:
       - stock_network
+    healthcheck:
+      disable: true
     restart: unless-stopped
     depends_on:
       postgres:

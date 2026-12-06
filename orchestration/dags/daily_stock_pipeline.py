@@ -12,7 +12,10 @@ import pendulum
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
-from orchestration.dags.callbacks import notify_dag_failure
+try:
+    from orchestration.dags.callbacks import notify_dag_failure
+except ImportError:
+    from callbacks import notify_dag_failure  # type: ignore[no-redef]
 
 logger = logging.getLogger(__name__)
 

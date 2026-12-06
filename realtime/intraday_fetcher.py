@@ -117,17 +117,40 @@ class HOSEIntradayFetcher:
         self.max_retries = max_retries
         self.retry_base_seconds = retry_base_seconds
 
-    def _fetch_raw_intraday(self, symbol: str) -> Any:
-        """Call vnstock quote.intraday API for matched ticks."""
-        try:
-            from vnstock import Vnstock
-        except ImportError as exc:
-            raise DataFetchError(
-                "Thư viện 'vnstock' chưa được cài đặt trong môi trường hiện tại."
-            ) from exc
+    def _fetch_yfinance_intraday_fallback(self, symbol: str) -> Any:
+        """Fallback to Yahoo Finance 1m/5m intraday bars for HOSE (.VN) tickers."""
+        import yfinance as yf
 
-        stock = Vnstock().stock(symbol=symbol, source=self.source)
-        return stock.quote.intraday(symbol=symbol, page_size=self.page_size)
+        yf_symbol = f"{symbol}.VN"
+        history = yf.Ticker(yf_symbol).history(period="1d", interval="5m")
+        if history is not None and hasattr(history, "reset_index"):
+            return history.reset_index()
+        return history
+
+    def _fetch_raw_intraday(self, symbol: str) -> Any:
+        """Call vnstock intraday API (v3/v6) with automatic yfinance .VN fallback."""
+        try:
+            import vnstock
+        except ImportError:
+            return self._fetch_yfinance_intraday_fallback(symbol)
+
+        if hasattr(vnstock, "Vnstock"):
+            stock = vnstock.Vnstock().stock(symbol=symbol, source=self.source)
+            return stock.quote.intraday(symbol=symbol, page_size=self.page_size)
+
+        if hasattr(vnstock, "Market"):
+            try:
+                market = vnstock.Market(source=self.source.lower())
+                return market.equity(symbol).intraday(limit=self.page_size)
+            except Exception as exc:
+                logger.warning(
+                    "vnstock v6 intraday chưa sẵn sàng cho %s (%s) — fallback sang yfinance .VN",
+                    symbol,
+                    exc,
+                )
+                return self._fetch_yfinance_intraday_fallback(symbol)
+
+        return self._fetch_yfinance_intraday_fallback(symbol)
 
     def fetch_intraday(self, symbol: str) -> pl.DataFrame:
         """Fetch and normalize recent intraday ticks for one HOSE ticker."""

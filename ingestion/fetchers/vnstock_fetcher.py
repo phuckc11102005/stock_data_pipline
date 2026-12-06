@@ -17,7 +17,6 @@ from ingestion.fetchers.base import (
     DEFAULT_RETRY_ATTEMPTS,
     INDEX_SYMBOLS,
     BaseFetcher,
-    DataFetchError,
     RateLimitError,
     SymbolNotFoundError,
     normalize_ohlcv_schema,
@@ -103,6 +102,35 @@ class VNStockFetcher(BaseFetcher):
             else INDEX_SYMBOLS
         )
 
+    def _fetch_yfinance_hose_fallback(
+        self,
+        symbol: str,
+        start_date: str,
+        end_date: str,
+        interval: str,
+    ) -> Any:
+        """Fallback to Yahoo Finance (.VN suffix) when vnstock credentials are unavailable."""
+        import yfinance as yf
+
+        yf_symbol_map = {
+            "VNINDEX": "^VNINDEX.VN",
+            "VN30": "E1VFVN30.VN",
+        }
+        yf_symbol = yf_symbol_map.get(symbol, f"{symbol}.VN")
+        logger.info(
+            "Fallback sang yfinance cho mã HOSE %s -> %s",
+            symbol,
+            yf_symbol,
+        )
+        history = yf.Ticker(yf_symbol).history(
+            start=start_date,
+            end=end_date,
+            interval=interval,
+        )
+        if history is not None and hasattr(history, "reset_index"):
+            return history.reset_index()
+        return history
+
     def _fetch_raw_dataframe(
         self,
         symbol: str,
@@ -110,19 +138,45 @@ class VNStockFetcher(BaseFetcher):
         end_date: str,
         interval: str,
     ) -> Any:
-        """Call vnstock v3 API to retrieve raw historical OHLCV records."""
+        """Call vnstock (v6 Market or v3 Vnstock) with automatic yfinance .VN fallback."""
         try:
-            from vnstock import Vnstock
-        except ImportError as exc:
-            raise DataFetchError(
-                "Thư viện 'vnstock' chưa được cài đặt trong môi trường hiện tại."
-            ) from exc
+            import vnstock
+        except ImportError:
+            return self._fetch_yfinance_hose_fallback(
+                symbol, start_date, end_date, interval
+            )
 
-        stock = Vnstock().stock(symbol=symbol, source=self.source)
-        return stock.quote.history(
-            start=start_date,
-            end=end_date,
-            interval=interval,
+        # Support vnstock v3 API if installed
+        if hasattr(vnstock, "Vnstock"):
+            stock = vnstock.Vnstock().stock(symbol=symbol, source=self.source)
+            return stock.quote.history(
+                start=start_date,
+                end=end_date,
+                interval=interval,
+            )
+
+        # Support vnstock v6+ Market API when broker credentials are configured
+        if hasattr(vnstock, "Market"):
+            try:
+                market = vnstock.Market(source=self.source.lower())
+                asset = (
+                    market.index(symbol)
+                    if symbol in self.index_symbols
+                    else market.equity(symbol)
+                )
+                return asset.ohlcv(start=start_date, end=end_date, interval=interval)
+            except Exception as exc:
+                logger.warning(
+                    "vnstock v6 chưa sẵn sàng cho %s (%s) — tự động fallback sang yfinance .VN",
+                    symbol,
+                    exc,
+                )
+                return self._fetch_yfinance_hose_fallback(
+                    symbol, start_date, end_date, interval
+                )
+
+        return self._fetch_yfinance_hose_fallback(
+            symbol, start_date, end_date, interval
         )
 
     def _normalize_vnd_price_units(

@@ -74,7 +74,10 @@ def to_polars_dataframe(raw: Any) -> pl.DataFrame:
     if isinstance(raw, pl.DataFrame):
         return raw
     if hasattr(raw, "to_dict") and hasattr(raw, "columns"):
-        return pl.from_pandas(raw)
+        try:
+            return pl.from_pandas(raw)
+        except Exception:
+            return pl.DataFrame({str(col): raw[col].tolist() for col in raw.columns})
     return pl.DataFrame(raw)
 
 
