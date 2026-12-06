@@ -48,6 +48,7 @@ data/
 *.duckdb
 fixtures/
 !tests/fixtures/
+!tests/fixtures/*.parquet
 
 # ─── Airflow ─────────────────────────────────
 airflow.db

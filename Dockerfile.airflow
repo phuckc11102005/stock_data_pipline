@@ -1,0 +1,12 @@
+# Custom Apache Airflow image với đầy đủ thư viện pipeline HOSE
+FROM apache/airflow:2.9.2-python3.11
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/opt/airflow \
+    TZ=Asia/Ho_Chi_Minh
+
+USER airflow
+
+COPY --chown=airflow:root requirements-airflow.txt /requirements-airflow.txt
+RUN pip install --no-cache-dir -r /requirements-airflow.txt

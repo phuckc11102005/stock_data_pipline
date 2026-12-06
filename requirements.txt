@@ -26,6 +26,8 @@ streamlit>=1.35.0
 plotly>=5.22.0
 
 # ─── Utilities ────────────────────────────────────────
+pyyaml>=6.0.0
 python-dotenv>=1.0.0
 tenacity>=8.3.0
 structlog>=24.0.0
+tzdata>=2024.1

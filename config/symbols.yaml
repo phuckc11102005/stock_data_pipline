@@ -1,0 +1,73 @@
+# Danh sách mã cổ phiếu & chỉ số thị trường Việt Nam (tập trung sàn HOSE)
+# Thêm hoặc bớt mã tại đây mà không cần chỉnh sửa mã nguồn pipeline.
+
+market:
+  exchange: HOSE
+  country: VN
+  currency: VND
+  timezone: Asia/Ho_Chi_Minh
+  interval: 1d
+  price_limit_pct: 7.0
+  schedule:
+    eod_ingest_cron: "30 15 * * 1-5"
+    morning_briefing_cron: "0 9 * * 1-5"
+
+indices:
+  - symbol: VNINDEX
+    name: VN-Index
+    source: vnstock
+  - symbol: VN30
+    name: VN30-Index
+    source: vnstock
+
+watchlist:
+  - symbol: VCB
+    name: Vietcombank
+    sector: Ngân hàng
+    exchange: HOSE
+    source: vnstock
+  - symbol: FPT
+    name: FPT Corporation
+    sector: Công nghệ
+    exchange: HOSE
+    source: vnstock
+  - symbol: HPG
+    name: Hòa Phát
+    sector: Thép
+    exchange: HOSE
+    source: vnstock
+  - symbol: VNM
+    name: Vinamilk
+    sector: Thực phẩm & Đồ uống
+    exchange: HOSE
+    source: vnstock
+  - symbol: VIC
+    name: Vingroup
+    sector: Bất động sản
+    exchange: HOSE
+    source: vnstock
+  - symbol: VHM
+    name: Vinhomes
+    sector: Bất động sản
+    exchange: HOSE
+    source: vnstock
+  - symbol: MBB
+    name: MB Bank
+    sector: Ngân hàng
+    exchange: HOSE
+    source: vnstock
+  - symbol: TCB
+    name: Techcombank
+    sector: Ngân hàng
+    exchange: HOSE
+    source: vnstock
+  - symbol: SSI
+    name: Chứng khoán SSI
+    sector: Chứng khoán
+    exchange: HOSE
+    source: vnstock
+  - symbol: MWG
+    name: Thế Giới Di Động
+    sector: Bán lẻ
+    exchange: HOSE
+    source: vnstock

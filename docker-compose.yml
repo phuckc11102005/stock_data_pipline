@@ -1,6 +1,11 @@
 x-airflow-common: &airflow-common
-  image: apache/airflow:2.9.2-python3.11
+  build:
+    context: .
+    dockerfile: Dockerfile.airflow
+  image: stock-pipeline-airflow:2.9.2-py3.11
   environment:
+    - TZ=${TZ:-Asia/Ho_Chi_Minh}
+    - PYTHONPATH=/opt/airflow
     - AIRFLOW__CORE__EXECUTOR=LocalExecutor
     - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/airflow
     - AIRFLOW__CORE__FERNET_KEY=${AIRFLOW__CORE__FERNET_KEY:-46BKJoQYlPPOexq0OhDZnIlNepKFf87WFwLbfzqnzq8=}
@@ -10,11 +15,23 @@ x-airflow-common: &airflow-common
     - AIRFLOW__API__AUTH_BACKENDS=airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session
     - AIRFLOW__CORE__DEFAULT_TIMEZONE=Asia/Ho_Chi_Minh
     - AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE=Asia/Ho_Chi_Minh
+    - MINIO_ENDPOINT=minio:9000
+    - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+    - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+    - MINIO_SECURE=false
+    - POSTGRES_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-stock_pipeline}
+    - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-default_token}
+    - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-default_chat_id}
+    - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    - ENVIRONMENT=${ENVIRONMENT:-development}
   volumes:
     - ./orchestration/dags:/opt/airflow/dags
     - ./orchestration/logs:/opt/airflow/logs
     - ./orchestration/plugins:/opt/airflow/plugins
     - ./config:/opt/airflow/config
+    - ./ingestion:/opt/airflow/ingestion
+    - ./processing:/opt/airflow/processing
+    - ./alerting:/opt/airflow/alerting
   user: "${AIRFLOW_UID:-50000}:0"
   networks:
     - stock_network
@@ -36,6 +53,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
     volumes:
       - minio_data:/data
     networks:
@@ -60,6 +78,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-stock_pipeline}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/init-db:/docker-entrypoint-initdb.d
@@ -136,6 +155,7 @@ services:
     ports:
       - "8501:8501"
     environment:
+      - TZ=${TZ:-Asia/Ho_Chi_Minh}
       - POSTGRES_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-stock_pipeline}
       - MINIO_ENDPOINT=minio:9000
       - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
