@@ -2,7 +2,7 @@ name: Nightly — E2E & Integration Tests
 
 on:
   schedule:
-    # Chạy lúc 2:00 AM UTC (9:00 AM ICT) mỗi ngày
+    # Chạy lúc 19:00 UTC (02:00 AM ICT) mỗi ngày
     - cron: "0 19 * * *"
   workflow_dispatch:
     inputs:
@@ -13,26 +13,12 @@ on:
 
 jobs:
   # ─────────────────────────────────────────────
-  # JOB: Integration Tests với testcontainers
+  # JOB 1: Integration Tests (MinIO + PostgreSQL)
   # ─────────────────────────────────────────────
   integration-tests:
     name: 🔗 Integration Tests (MinIO + PostgreSQL)
     runs-on: ubuntu-latest
     services:
-      minio:
-        image: pgsty/minio:latest
-        ports:
-          - 9000:9000
-          - 9001:9001
-        env:
-          MINIO_ROOT_USER: minioadmin
-          MINIO_ROOT_PASSWORD: minioadmin
-        options: >-
-          --health-cmd "curl -f http://localhost:9000/minio/health/live"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
       postgres:
         image: postgres:15
         ports:
@@ -42,7 +28,7 @@ jobs:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: stock_pipeline_test
         options: >-
-          --health-cmd pg_isready
+          --health-cmd "pg_isready -U postgres"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -51,6 +37,23 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Start MinIO container
+        run: |
+          docker run -d --name minio \
+            -p 9000:9000 -p 9001:9001 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            pgsty/minio:latest server /data --console-address ":9001"
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:9000/minio/health/live; then
+              echo "MinIO is healthy!"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs minio
+          exit 1
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -61,50 +64,63 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-cov pytest-mock testcontainers
-
-      - name: Wait for services to be ready
-        run: |
-          echo "Waiting for MinIO..."
-          sleep 5
-          echo "Waiting for PostgreSQL..."
-          sleep 3
+          pip install pytest pytest-cov pytest-mock
 
       - name: Run integration tests
         env:
           MINIO_ENDPOINT: localhost:9000
           MINIO_ACCESS_KEY: minioadmin
           MINIO_SECRET_KEY: minioadmin
+          MINIO_SECURE: "false"
           POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/stock_pipeline_test
-          # Telegram không dùng thật trong test — dùng mock/sandbox
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN_TEST }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID_TEST }}
         run: |
           pytest tests/integration/ \
             -m "integration" \
-            --cov=. \
-            --cov-report=term-missing \
-            --cov-report=xml \
+            --no-cov \
             -v
 
-      - name: Upload integration coverage
-        uses: codecov/codecov-action@v4
-        with:
-          files: ./coverage.xml
-          flags: integration-tests
-          fail_ci_if_error: false
-
   # ─────────────────────────────────────────────
-  # JOB: E2E Pipeline test (toàn bộ luồng)
+  # JOB 2: E2E Pipeline Tests (Bronze -> Silver -> Gold -> Briefing)
   # ─────────────────────────────────────────────
   e2e-tests:
     name: 🚀 E2E Pipeline Tests
     runs-on: ubuntu-latest
     needs: integration-tests
+    services:
+      postgres:
+        image: postgres:15
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: stock_pipeline_e2e
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Start MinIO container
+        run: |
+          docker run -d --name minio \
+            -p 9000:9000 -p 9001:9001 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            pgsty/minio:latest server /data --console-address ":9001"
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:9000/minio/health/live; then
+              echo "MinIO is healthy!"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs minio
+          exit 1
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -116,21 +132,20 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-cov
+          pip install pytest pytest-cov pytest-mock
 
       - name: Run E2E tests
         env:
-          MINIO_ENDPOINT: ${{ secrets.MINIO_ENDPOINT }}
-          MINIO_ACCESS_KEY: ${{ secrets.MINIO_ACCESS_KEY }}
-          MINIO_SECRET_KEY: ${{ secrets.MINIO_SECRET_KEY }}
-          POSTGRES_URL: ${{ secrets.POSTGRES_URL }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN_TEST }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID_TEST }}
+          MINIO_ENDPOINT: localhost:9000
+          MINIO_ACCESS_KEY: minioadmin
+          MINIO_SECRET_KEY: minioadmin
+          MINIO_SECURE: "false"
+          POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/stock_pipeline_e2e
         run: |
           pytest tests/e2e/ \
             -m "e2e" \
-            -v \
-            --timeout=120
+            --no-cov \
+            -v
 
   notify-failure:
     name: 📣 Notify on Failure
@@ -139,8 +154,16 @@ jobs:
     if: failure()
     steps:
       - name: Send Telegram alert on nightly failure
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN_TEST }}/sendMessage" \
-            -d chat_id="${{ secrets.TELEGRAM_CHAT_ID_TEST }}" \
-            -d text="🚨 *[Nightly CI Failed]* Pipeline: ${{ github.workflow }}%0ARun: ${{ github.run_url }}" \
-            -d parse_mode="Markdown"
+          if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
+            echo "Telegram secrets not configured — skipping alert."
+            exit 0
+          fi
+          curl -sf -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -d chat_id="${CHAT_ID}" \
+            -d text="🚨 <b>[Nightly CI Failed]</b>%0AWorkflow: ${GITHUB_WORKFLOW}%0ARun: ${RUN_URL}" \
+            -d parse_mode="HTML"

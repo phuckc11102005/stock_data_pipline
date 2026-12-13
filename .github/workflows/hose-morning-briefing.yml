@@ -1,0 +1,126 @@
+name: HOSE Morning Briefing — 09:00 AM ICT
+
+on:
+  schedule:
+    # 02:00 UTC = 09:00 AM ICT (Thứ 2 - Thứ 6, giờ mở cửa sàn HOSE)
+    - cron: "0 2 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Chạy thử không gửi Telegram thật (dry-run)"
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  hose-morning-briefing:
+    name: 🇻🇳 Run HOSE Pipeline & Send 09:00 AM Briefing
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: stock_pipeline
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Start MinIO container
+        run: |
+          docker run -d --name minio \
+            -p 9000:9000 -p 9001:9001 \
+            -e MINIO_ROOT_USER=minioadmin \
+            -e MINIO_ROOT_PASSWORD=minioadmin \
+            pgsty/minio:latest server /data --console-address ":9001"
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:9000/minio/health/live; then
+              echo "MinIO is healthy!"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs minio
+          exit 1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Initialize PostgreSQL schema
+        env:
+          POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/stock_pipeline
+        run: |
+          python -c '
+          from pathlib import Path
+          import os
+          from sqlalchemy import create_engine, text
+
+          ddl = Path("scripts/sql/schema.sql").read_text(encoding="utf-8")
+          engine = create_engine(os.environ["POSTGRES_URL"], pool_pre_ping=True)
+          with engine.begin() as conn:
+              for stmt in ddl.split(";"):
+                  cleaned = stmt.strip()
+                  if cleaned:
+                      conn.execute(text(cleaned))
+          print("Initialized PostgreSQL schema successfully.")
+          '
+
+      - name: Run HOSE Ingestion -> Silver -> Gold -> Morning Briefing
+        env:
+          TZ: Asia/Ho_Chi_Minh
+          MINIO_ENDPOINT: localhost:9000
+          MINIO_ACCESS_KEY: minioadmin
+          MINIO_SECRET_KEY: minioadmin
+          MINIO_SECURE: "false"
+          POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/stock_pipeline
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          START_DATE=$(date -u -d "180 days ago" +%Y-%m-%d)
+          echo "Fetching HOSE data from ${START_DATE}..."
+          python -m ingestion.run_ingestion --start-date "${START_DATE}"
+          python -m processing.run_silver
+          python -m processing.run_gold
+          if [ "${DRY_RUN}" = "true" ]; then
+            python -m alerting.run_morning_briefing --dry-run
+          else
+            if [ -z "${TELEGRAM_BOT_TOKEN}" ] || [ -z "${TELEGRAM_CHAT_ID}" ]; then
+              echo "::error::Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID repository secrets."
+              exit 1
+            fi
+            python -m alerting.run_morning_briefing
+          fi
+
+      - name: Notify Telegram on failure
+        if: failure()
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
+            echo "Telegram secrets not configured — skipping failure alert."
+            exit 0
+          fi
+          curl -sf -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -d chat_id="${CHAT_ID}" \
+            -d text="🚨 <b>[HOSE Morning Briefing Failed]</b>%0ARun: ${RUN_URL}" \
+            -d parse_mode="HTML"
